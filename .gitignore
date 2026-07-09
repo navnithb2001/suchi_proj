@@ -1,0 +1,15 @@
+# ---- Sensitive data: real people's names + biometric fingerprint data ----
+# Do NOT commit these to a public repo (privacy / consent). Kept local only.
+Minor Project Data_Categorized.xlsx
+~$*.xlsx
+data/real_features.csv
+data/*.csv
+
+# ---- Regenerable / large artifacts ----
+models/*.joblib
+outputs/
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
