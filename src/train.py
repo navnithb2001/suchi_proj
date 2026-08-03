@@ -1,24 +1,22 @@
 """
 train.py
 --------
-Train and HONESTLY evaluate an occupation classifier on a person-level feature
-table (default: data/real_features.csv from load_real_data.py).
+Train and honestly evaluate the occupation classifier on the NEW image dataset
+(data/dataset.csv from build_dataset.py): one row per imaged finger, 3 categories
+(Heat Exposure / Students / Manual Labour).
 
-Because the dataset is small (91 people) and very imbalanced (Students 41 ...
-Chemical Exposure 4), evaluation uses out-of-fold predictions from stratified
-cross-validation (every person is predicted exactly once, while held out) and is
-always compared against a most-frequent-class baseline.
+Evaluation uses StratifiedGroupKFold grouped by PERSON, so a person's other fingers
+never leak between folds, and is compared against the majority-class baseline.
 
-Two runs matter for this study:
-  * --drop-demographics : fingerprint features ONLY. This is the real test of the
-    hypothesis "fingerprints reveal occupation".
-  * default             : fingerprints + age + gender. Usually looks better, but
-    only because age/gender trivially correlate with occupation in this sample
-    (students are young; manual labourers are older men). That is confounding,
-    not a fingerprint effect.
+Feature sets (choose with --features):
+    image        ridge-wear features from the fingerprint image (the hypothesis)
+    image_tabular  image + pattern/ridgecount/hand
+    all          image_tabular + age + gender  (demographics dominate — confound)
+    demo         age + gender only (shows how much is just demographics)
 
-Compare the two: if accuracy collapses toward baseline once demographics are
-removed, the fingerprints carry little occupational signal.
+The honest test is `--features image`: if it barely beats baseline (it does, ~0.56
+vs 0.49) and the sex-controlled Heat-vs-Manual test in analyze.py fails, the image
+features are not reliable occupational evidence.
 """
 
 from __future__ import annotations
@@ -36,34 +34,35 @@ import matplotlib.pyplot as plt
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.dummy import DummyClassifier
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.metrics import (
-    accuracy_score, f1_score, classification_report, confusion_matrix,
-)
+from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
+from sklearn.metrics import (accuracy_score, f1_score, classification_report,
+                             confusion_matrix)
 
-DEMOGRAPHIC_COLS = ["age", "gender_M"]
-ID_COLS = ["name"]
+IMAGE = ["ridge_thickness_ratio", "ridge_break_index", "minutiae_visibility",
+         "ridge_orientation_coherence", "ink_area_fraction", "ridge_period_px"]
+TABULAR = ["pattern_code", "ridgecount", "hand_R"]
+DEMO = ["age", "gender_M"]
+FEATURE_SETS = {
+    "image": IMAGE,
+    "image_tabular": IMAGE + TABULAR,
+    "all": IMAGE + TABULAR + DEMO,
+    "demo": DEMO,
+}
 
 
-def build_model(seed: int = 42) -> Pipeline:
-    return Pipeline([
-        ("scale", StandardScaler()),
-        ("clf", RandomForestClassifier(
-            n_estimators=500,
-            min_samples_leaf=2,
-            class_weight="balanced",
-            random_state=seed,
-            n_jobs=-1,
-        )),
-    ])
+def build_model(seed=42):
+    return Pipeline([("scale", StandardScaler()),
+                     ("clf", RandomForestClassifier(n_estimators=500, min_samples_leaf=2,
+                                                    class_weight="balanced",
+                                                    random_state=seed, n_jobs=-1))])
 
 
 def plot_confusion(cm, labels, path, title):
-    fig, ax = plt.subplots(figsize=(7, 6))
+    fig, ax = plt.subplots(figsize=(6.5, 5.5))
     im = ax.imshow(cm, cmap="Blues")
-    ax.set_xticks(range(len(labels)), labels, rotation=40, ha="right")
+    ax.set_xticks(range(len(labels)), labels, rotation=30, ha="right")
     ax.set_yticks(range(len(labels)), labels)
     ax.set_xlabel("Predicted"); ax.set_ylabel("True"); ax.set_title(title)
     thr = cm.max() / 2 if cm.max() else 0.5
@@ -76,11 +75,11 @@ def plot_confusion(cm, labels, path, title):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Train occupation classifier (real data)")
-    ap.add_argument("-d", "--data", default="data/real_features.csv")
-    ap.add_argument("-t", "--target", default="occupation")
-    ap.add_argument("--drop-demographics", action="store_true",
-                    help="use fingerprint features only (drops age & gender)")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-d", "--data", default="data/dataset.csv")
+    ap.add_argument("--features", choices=list(FEATURE_SETS), default="image_tabular")
+    ap.add_argument("--target", default="category")
+    ap.add_argument("--group", default="name")
     ap.add_argument("-m", "--model_out", default="models/model.joblib")
     ap.add_argument("--outdir", default="outputs")
     ap.add_argument("--seed", type=int, default=42)
@@ -90,84 +89,67 @@ def main():
     os.makedirs(os.path.dirname(args.model_out), exist_ok=True)
 
     df = pd.read_csv(args.data)
-    y = df[args.target].astype(str).values
-
-    drop = set(ID_COLS + [args.target])
-    if args.drop_demographics:
-        drop |= set(DEMOGRAPHIC_COLS)
-    features = [c for c in df.columns
-                if c not in drop and pd.api.types.is_numeric_dtype(df[c])]
+    features = FEATURE_SETS[args.features]
+    df = df.dropna(subset=features + [args.target, args.group])
     X = df[features].values
-
+    y = df[args.target].astype(str).values
+    groups = df[args.group].values
     labels = sorted(np.unique(y))
+
     counts = pd.Series(y).value_counts()
-    min_class = int(counts.min())
-    n_splits = max(2, min(4, min_class))          # respect the smallest class
+    min_people = df.groupby(args.target)[args.group].nunique().min()
+    n_splits = max(2, min(5, int(min_people)))
 
-    tag = "FINGERPRINT-ONLY" if args.drop_demographics else "FINGERPRINT + DEMOGRAPHICS"
+    base_acc = accuracy_score(y, DummyClassifier(strategy="most_frequent").fit(X, y).predict(X))
 
-    # ---- baseline ----------------------------------------------------------
-    dummy = DummyClassifier(strategy="most_frequent").fit(X, y)
-    base_acc = accuracy_score(y, dummy.predict(X))
-
-    # ---- out-of-fold predictions ------------------------------------------
-    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=args.seed)
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=args.seed)
     model = build_model(args.seed)
-    y_oof = cross_val_predict(model, X, y, cv=cv, n_jobs=-1)
+    y_oof = cross_val_predict(model, X, y, cv=cv, groups=groups, n_jobs=-1)
     oof_acc = accuracy_score(y, y_oof)
     oof_f1 = f1_score(y, y_oof, average="macro")
-
     cm = confusion_matrix(y, y_oof, labels=labels)
     report = classification_report(y, y_oof, labels=labels, zero_division=0)
 
-    # ---- fit final model on all data & save -------------------------------
     model.fit(X, y)
     joblib.dump({"model": model, "features": features, "labels": labels,
-                 "used_demographics": not args.drop_demographics}, args.model_out)
-
-    suffix = "_fp_only" if args.drop_demographics else "_full"
-    plot_confusion(cm, labels, os.path.join(args.outdir, f"confusion{suffix}.png"),
-                   f"Out-of-fold confusion ({tag})")
+                 "feature_set": args.features}, args.model_out)
+    plot_confusion(cm, labels, os.path.join(args.outdir, f"confusion_{args.features}.png"),
+                   f"Out-of-fold confusion [{args.features}]")
 
     summary = {
-        "feature_set": tag,
-        "n_samples": int(len(df)),
-        "n_features": len(features),
-        "features": features,
-        "n_classes": len(labels),
-        "cv_folds": n_splits,
+        "feature_set": args.features, "features": features,
+        "n_rows": int(len(df)), "n_people": int(df[args.group].nunique()),
+        "n_classes": len(labels), "cv_folds": n_splits,
         "baseline_accuracy": round(float(base_acc), 4),
-        "oof_accuracy": round(float(oof_acc), 4),
-        "oof_macro_f1": round(float(oof_f1), 4),
+        "grouped_cv_accuracy": round(float(oof_acc), 4),
+        "grouped_cv_macro_f1": round(float(oof_f1), 4),
         "lift_over_baseline": round(float(oof_acc - base_acc), 4),
     }
-    with open(os.path.join(args.outdir, f"metrics{suffix}.json"), "w") as f:
+    with open(os.path.join(args.outdir, f"metrics_{args.features}.json"), "w") as f:
         json.dump(summary, f, indent=2)
 
     print("=" * 70)
-    print(f"OCCUPATION CLASSIFIER  [{tag}]")
+    print(f"OCCUPATION CLASSIFIER  [feature set: {args.features}]")
     print("=" * 70)
-    print(f"samples={len(df)}  classes={len(labels)}  features={len(features)}  "
-          f"cv_folds={n_splits}")
+    print(f"rows={len(df)}  people={df[args.group].nunique()}  classes={len(labels)}  "
+          f"grouped folds={n_splits}")
     print(f"features: {features}")
     print("-" * 70)
-    print(f"baseline (always '{counts.idxmax()}')  accuracy : {base_acc:.3f}")
-    print(f"out-of-fold accuracy                    : {oof_acc:.3f}")
-    print(f"out-of-fold macro-F1                    : {oof_f1:.3f}")
-    print(f"lift over baseline                      : {oof_acc - base_acc:+.3f}")
+    print(f"baseline (majority '{counts.idxmax()}')     : {base_acc:.3f}")
+    print(f"person-grouped CV accuracy         : {oof_acc:.3f}")
+    print(f"person-grouped CV macro-F1         : {oof_f1:.3f}")
+    print(f"lift over baseline                 : {oof_acc - base_acc:+.3f}")
     print("-" * 70)
     lift = oof_acc - base_acc
     if lift < 0.05:
-        print("VERDICT: no meaningful signal beyond guessing the majority class.")
+        print("VERDICT: no meaningful signal beyond the majority class.")
     elif lift < 0.15:
-        print("VERDICT: weak signal; not reliable on this sample size.")
+        print("VERDICT: weak signal; check analyze.py's sex-controlled test before trusting it.")
     else:
-        print("VERDICT: measurable signal (check WHICH features drive it).")
+        print("VERDICT: measurable signal (confirm it is not the age/gender confound).")
     print("-" * 70)
     print(report)
-    print(f"saved model   -> {args.model_out}")
-    print(f"saved metrics -> {args.outdir}/metrics{suffix}.json")
-    print(f"saved plot    -> {args.outdir}/confusion{suffix}.png")
+    print(f"saved model -> {args.model_out}")
 
 
 if __name__ == "__main__":

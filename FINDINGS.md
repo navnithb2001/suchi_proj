@@ -1,98 +1,97 @@
-# Findings: Do Fingerprints Predict Occupation?
+# Findings: Do Fingerprint Images Predict Occupation?
 
-Analysis of `Minor Project Data_Categorized.xlsx` (91 people, 5 occupational
-groups). Reproduce everything with `python src/analyze.py`.
+Analysis of the image dataset (`new_data/`: 238 photographed ink prints from 47
+people, 3 categories). Reproduce with `python src/analyze.py`. All accuracy figures
+use **person-grouped** cross-validation (a person's fingers never span train/test).
 
 ## Summary
 
-**No.** In this dataset, fingerprint (dermatoglyphic) features do not predict
-occupational group. What little predictive power exists comes entirely from
-**age** and **gender**, which are confounded with occupation in how the sample was
-collected — not from any property of the ridges.
+Image-derived ridge-wear features show a **weak** association with occupational
+category that **does not survive confound control**. Occupation in this sample is
+strongly confounded with **sex and age**, and once those are removed (Heat vs.
+Manual Labour, both ~all-male) the image features do not beat chance. The small
+signal that exists is best explained by **differences in print quality between
+groups**, not by occupational ridge wear.
 
 ## Evidence
 
-### 1. No fingerprint feature differs across occupations (ANOVA)
+### 1. Several image features differ across groups — but so do age and gender
 
-One-way ANOVA of each feature across the 5 occupations:
+One-way ANOVA across the 3 categories:
 
-| Feature | p-value | Differs across jobs? |
-|---|---|---|
-| age | < 0.001 | **YES** (confounder) |
-| gender_M | < 0.001 | **YES** (confounder) |
-| n_fingers_recorded | 0.03 | trivial (recording completeness, not biology) |
-| pattern_intensity_index | 0.14 | no |
-| total_ridge_count | 0.19 | no |
-| frac_whorls | 0.73 | no |
-| frac_loops | 0.78 | no |
-| mean_ridge_count | 0.86 | no |
+| Feature | F | p | Differs? |
+|---|---|---|---|
+| gender_M | 213.7 | <0.001 | **YES (confounder)** |
+| age | 65.4 | <0.001 | **YES (confounder)** |
+| ink_area_fraction | 23.6 | <0.001 | yes |
+| ridge_break_index | 16.4 | <0.001 | yes |
+| minutiae_visibility | 5.3 | 0.006 | yes |
+| ridge_thickness_ratio | 5.3 | 0.006 | yes |
+| ridge_orientation_coherence | 3.6 | 0.029 | yes |
+| ridge_period_px | 0.6 | 0.56 | no |
+| ridgecount / pattern / hand | — | >0.12 | no |
 
-Every genuine fingerprint feature (loop/whorl/arch proportions, ridge counts,
-pattern intensity, asymmetry, whorl tracings) has p > 0.05 — statistically
-indistinguishable across occupations. Only age and gender separate the groups.
+The image features do differ across groups — but the demographic confounders differ
+far more strongly (gender F = 214).
 
-### 2. A model on fingerprints alone loses to guessing
+### 2. Demographics beat fingerprints, and fingerprints add nothing to them
 
-Cross-validated accuracy (4-fold, stratified; baseline = always predict the
-majority class "Students" = 0.451):
+Person-grouped CV, baseline (majority class) = 0.492:
 
 | Feature set | Accuracy | Macro-F1 |
 |---|---|---|
-| Baseline (majority class) | 0.451 | — |
-| **Fingerprints only** | **0.407** | 0.218 |
-| Age + gender only | 0.659 | 0.476 |
-| Fingerprints + age + gender | 0.626 | 0.353 |
+| Image features only | 0.559 | 0.40 |
+| Image + tabular | 0.563 | 0.41 |
+| **Age + gender only** | **0.769** | 0.72 |
+| Image + tabular + age + gender | 0.752 | 0.70 |
 
-Two things stand out:
-- Fingerprints alone score **below** the baseline — no usable signal.
-- Age + gender alone score **higher** than fingerprints + age + gender. Adding the
-  fingerprint features to demographics slightly *hurts*, i.e. they act as noise.
+Age + gender alone (0.77) far exceed image features (0.56), and adding image
+features to demographics does not improve — it slightly lowers — accuracy.
 
-### 3. Feature importance is dominated by age
+### 3. The image features are NOT a simple sex proxy...
 
-In the full model, `age` (importance 0.25) is ~2.6× the next feature and
-`gender_M` (0.10) is second. Every fingerprint feature is minor and, per the
-ANOVA, not individually significant.
+Predicting **gender** from the image features (grouped CV) gives 0.58 vs a 0.59
+baseline — i.e. at chance. So the modest 3-class signal is *not* just the model
+reading sex off the ridges. That points the finger at something else that differs
+by group...
 
-## Why this happens
+### 4. ...it is most likely print quality, not wear
 
-The occupational groups are strongly confounded with demographics:
+`ridge_break_index` is **highest for Students** (1.38) and lowest for Heat Exposure
+(0.88). A ridge-wear hypothesis predicts the opposite (manual/heat work should
+break ridges more, students least). Inspection of the debug overlays shows the
+"breaks" are largely **spurious minutiae from smudged / over-inked prints**. So
+this feature tracks **capture quality**, which happened to differ by group, not
+occupational damage.
 
-| Group | mean age | % male |
-|---|---|---|
-| Students | 20 | 15% |
-| Manual Labour | 39 | 77% |
-| Heat Exposure | 25 | 92% |
-| Office/IT | 39 | 50% |
-| Chemical Exposure | 41 | 25% |
+### 5. Sex-controlled test: no occupational signal
 
-A classifier can score well above baseline just by learning "young → student,
-older male → manual/heat". That is age/sex discrimination, not fingerprint
-science.
+Restricting to **Heat Exposure vs. Manual Labour** (both ~all male, so sex is held
+roughly constant), image features give **0.738 accuracy vs. a 0.807 baseline** —
+below chance. With the sex confound removed, the image features do not distinguish
+the two occupational groups.
 
-## Limitations that make a positive result unlikely here
+## Why a clean result is hard here
 
-1. **Sample size**: 91 people for a 5-class problem is very small.
-2. **Imbalance**: Chemical Exposure (n=4) and Office/IT (n=8) cannot be learned or
-   validated; both get F1 = 0.00 in every run.
-3. **Confounding**: age and sex are not matched across groups, so they dominate.
-4. **Feature type**: pattern class + ridge count are *genetically determined and
-   stable from birth*. They are not expected to change with occupation. The
-   proposal's original hypothesis was about *acquired* wear (thickness, breaks,
-   micro-damage, clarity), which requires ridge-image measurements this dataset
-   does not contain.
+1. **Confounding**: Students ≈ young females; workers ≈ older males. Occupation,
+   sex, and age move together.
+2. **Coverage**: only 3 of 5 categories have images; Manual Labour has just 9
+   people (28 fingers) and is never reliably predicted (F1 = 0.00).
+3. **Uncalibrated capture**: phone photos of ink prints, no known scale, variable
+   inking/pressure/lighting — quality varies systematically enough to masquerade
+   as signal.
+4. **Spurious minutiae**: adaptive thresholding on noisy photos over-detects ridge
+   endings, so break-based features are noisy.
 
 ## Recommendations
 
-- **Report the null result honestly.** State the fingerprint-only accuracy (0.407)
-  against the baseline (0.451) and the age/gender confound. This is a legitimate,
-  defensible finding.
-- **If the goal is to detect occupational wear**, collect actual fingerprint
-  *images* and measure acquired features (ridge thickness, break density, minutiae
-  clarity) — genetic pattern type will never show occupational effects.
-- **If you keep pattern data**, you would need many more subjects with
-  **balanced** groups **matched on age and sex**, so any occupational effect isn't
-  swamped by demographics.
-- **Control for confounders**: always report fingerprint-only performance
-  alongside the demographics-included number, so reviewers can see what is really
-  driving predictions.
+- **Report the weak, confounded result honestly.** State image-only accuracy (0.56)
+  against baseline (0.49) *and* demographics-only (0.77), and the failed
+  sex-controlled test. Do not claim fingerprints reveal occupation.
+- **Control the confounds by design**: collect groups **matched on sex and age**,
+  and enough people per group (Manual/Office/Chemical are far too small).
+- **Standardise capture**: same scanner/DPI, same inking protocol, so `ridge_break`
+  and density reflect skin, not smudging. A calibrated scan would also make the
+  millimetre features (thickness, ridges/5 mm) meaningful.
+- **The cleanest sub-question** the current data can pose is Heat vs. Manual (both
+  male); even there, more samples are needed before trusting any difference.

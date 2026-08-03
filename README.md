@@ -1,76 +1,93 @@
 # Fingerprints → Occupational Group (Minor Project)
 
-A machine-learning analysis of whether **fingerprint (dermatoglyphic) features
-predict a person's occupational group**, using the real study data in
-`Minor Project Data_Categorized.xlsx`.
+Image-based analysis of whether **fingerprint ridge-wear features predict a
+person's occupational group**, using the photographed ink-print dataset in
+`new_data/` (`MinorProject.xlsx` + 248 fingerprint images named by serial number).
 
 ## Headline finding
 
-**Fingerprint features do not predict occupation in this dataset.** A model using
-only fingerprint features scores *below* the majority-class baseline. The apparent
-accuracy only appears once **age and gender** are added — and those are confounders
-(students are young; manual labourers are older men), not fingerprint effects.
-Full reasoning in [FINDINGS.md](FINDINGS.md).
+Image ridge-wear features give only a **weak** occupational signal that does **not
+survive a confound check**. A demographics-only model (age + gender) reaches 0.77
+accuracy; image features alone reach just 0.56 (baseline 0.49) and add nothing on
+top of demographics. In the sex-controlled test (Heat vs. Manual Labour, both
+~all-male) the image features fall *below* baseline. The most likely driver of the
+small signal is **print-quality differences between groups**, not occupational
+ridge wear. Full reasoning in [FINDINGS.md](FINDINGS.md).
 
-| Feature set | CV accuracy | vs. baseline (0.451) |
+| Model (person-grouped CV, 3 classes) | Accuracy | Macro-F1 |
 |---|---|---|
-| Fingerprints only | **0.407** | worse than chance |
-| Age + gender only | 0.659 | +0.21 |
-| Fingerprints + age + gender | 0.626 | (lower than age+gender alone) |
+| Baseline (majority class) | 0.492 | — |
+| Image features only | 0.559 | 0.40 |
+| Image + tabular | 0.563 | 0.41 |
+| **Demographics only (age+gender)** | **0.769** | 0.72 |
+| Image + tabular + demographics | 0.752 | 0.70 |
 
 ## The data
 
-`Minor Project Data_Categorized.xlsx`, Sheet1: **91 people**, each with 10 fingers
-recorded as a *pattern* (loop / whorl / arch) and a *ridge count* (or whorl tracing
-inner/outer/meet). Target = `OCCUPATION`, categorised into 5 groups:
+`new_data/MinorProject.xlsx` (Sheet1): **820 finger rows from 82 people**, long
+format — one row per finger keyed by `Sl No`, matching an image `<Sl No>.jpg`.
+Columns: NAME, AGE, GENDER, CATEGORY, FINGER, PATTERN, RIDGECOUNT.
 
-| Occupation | n |
-|---|---|
-| Students | 41 |
-| Manual Labour | 26 |
-| Heat Exposure | 12 |
-| Office/IT Professionals | 8 |
-| Chemical Exposure | 4 |
+Images are **blue ink prints on paper, phone-photographed** (uncalibrated scale, so
+features are scale-invariant ratios, not millimetres). Only **238 of 820 fingers
+(47 of 82 people) have an image, covering just 3 categories:**
 
-(Sheet2 just maps specific jobs — Cook, Loco pilot, Postman … — to these groups.)
+| Category | imaged fingers | people |
+|---|---|---|
+| Heat Exposure | 117 | 18 |
+| Students | 93 | 20 |
+| Manual Labour | 28 | 9 |
 
-The dataset is small and very imbalanced; the two smallest groups (Chemical n=4,
-Office/IT n=8) cannot be learned or validated reliably.
+(Office/IT and Chemical Exposure have **no** images.) The severe catch: Students
+are ~90% female and young; the worker groups are ~90-100% male and older — so
+occupation is heavily confounded with sex and age.
 
-## Install & run
+## Pipeline
 
 ```bash
 pip install -r requirements.txt
 
-python src/load_real_data.py     # xlsx -> data/real_features.csv (91 people)
-python src/analyze.py            # ANOVA + the accuracy comparison above (main result)
-python src/train.py --drop-demographics   # honest test: fingerprints only
-python src/train.py              # fingerprints + age + gender (shows the confound)
-python src/predict.py --csv data/real_features.csv   # per-person predictions
+python src/build_dataset.py            # images + xlsx -> data/dataset.csv (238 rows)
+python src/analyze.py                  # ANOVA + grouped-CV + confound tests (main result)
+python src/train.py --features image           # honest test: image features only
+python src/train.py --features image_tabular   # deliverable 3-class model
+python src/predict.py --image "new_data/extracted/Minor project samples /276.jpg"
 ```
 
-## Engineered features (person level)
+`build_dataset.py` expects the zip already extracted under `new_data/` (any
+subfolder of `*.jpg`); it auto-discovers images by serial number.
 
-From the 10 fingers per person: pattern counts (`n_loops`, `n_whorls`, `n_arches`)
-and fractions, `pattern_intensity_index` (2·whorls + loops), ridge-count summaries
-(`total_ridge_count`, `mean/max/std`), whorl-tracing counts, left/right asymmetry,
-plus `age` and `gender_M`. See [src/load_real_data.py](src/load_real_data.py).
+## Image features (per fingerprint)
+
+Extracted in [src/feature_extraction.py](src/feature_extraction.py) after isolating
+the blue-ink print (excludes red/pencil finger labels) and tracing ridges:
+
+`ridge_thickness_ratio` (width/spacing, dimensionless), `ridge_break_index`
+(endings per ridge-spacing of ridge length), `minutiae_visibility` (0-1 clarity),
+`ridge_orientation_coherence`, `ink_area_fraction`, `ridge_period_px` (raw, not
+scale-calibrated). Save a debug overlay with
+`python src/feature_extraction.py <img> --overlay out.png`.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `src/load_real_data.py` | parse & clean the xlsx into `data/real_features.csv` |
-| `src/analyze.py` | ANOVA + feature-set accuracy comparison + importances (the result) |
-| `src/train.py` | train/evaluate the classifier (out-of-fold, vs. baseline) |
-| `src/predict.py` | predict occupation for people in a feature CSV |
+| `src/feature_extraction.py` | ink-print image → ridge-wear features (+ overlay) |
+| `src/build_dataset.py` | join images + xlsx → `data/dataset.csv` |
+| `src/analyze.py` | ANOVA + grouped-CV + sex-confound tests (the result) |
+| `src/train.py` | train/evaluate (person-grouped CV, chance baseline) |
+| `src/predict.py` | predict category from an image or feature CSV |
 | `FINDINGS.md` | written interpretation for the project report |
 
-## What this means for the project
+## Important caveats
 
-A null result is still a valid finding. To write it up honestly, report the
-fingerprint-only accuracy against the baseline and note the age/gender confound.
-If you want to *pursue* a signal, the realistic options are (a) collect many more
-people with **balanced** groups and matched age/sex, or (b) switch to
-image-based ridge metrics (thickness, break density, minutiae clarity) that this
-categorical pattern data doesn't contain. Details in [FINDINGS.md](FINDINGS.md).
+- **Person-grouped CV is mandatory.** Fingers from one person share age/gender/
+  category; a random split leaks identity and inflates accuracy. All evaluation
+  here groups by person.
+- **Uncalibrated scale.** No known DPI, so only scale-invariant features are
+  trustworthy; `ridge_period_px` may reflect camera distance, not ridge density.
+- **Print-quality confound.** `ridge_break_index` is highest for Students, which is
+  the opposite of a wear hypothesis and points to smudged prints inflating spurious
+  minutiae — i.e. capture quality, not occupation.
+- **Sex/age confound.** Report image-only accuracy against demographics-only, and
+  lean on the Heat-vs-Manual (both male) test for a confound-free read.

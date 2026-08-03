@@ -2,8 +2,15 @@
 # Do NOT commit these to a public repo (privacy / consent). Kept local only.
 Minor Project Data_Categorized.xlsx
 ~$*.xlsx
-data/real_features.csv
+# new dataset: Excel with names + 248 fingerprint images
+new_data/
 data/*.csv
+# belt-and-braces: never commit source data / biometric images anywhere
+*.xlsx
+*.jpg
+*.jpeg
+*.png
+*.zip
 
 # ---- Regenerable / large artifacts ----
 models/*.joblib
