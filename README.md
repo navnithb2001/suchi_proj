@@ -48,6 +48,7 @@ occupation is heavily confounded with sex and age.
 pip install -r requirements.txt
 
 python src/build_dataset.py            # images + xlsx -> data/dataset.csv (238 rows)
+python src/export_image_features.py    # tidy per-image table of ALL protocol variables
 python src/statistics.py               # chi-square / ANOVA / Kruskal / t-test / correlation
 python src/analyze.py                  # grouped-CV + confound tests (main ML result)
 python src/train.py --features image           # honest test: image features only
@@ -80,6 +81,7 @@ what the current data can't support). Save a debug overlay with
 |---|---|
 | `src/feature_extraction.py` | ink-print image → ridge + minutiae + GLCM/LBP features (+ overlay) |
 | `src/build_dataset.py` | join images + xlsx → `data/dataset.csv` |
+| `src/export_image_features.py` | tidy per-image table of every protocol variable → `data/image_features_full.csv` |
 | `src/statistics.py` | protocol stats: chi-square, ANOVA, Kruskal-Wallis, t-test, correlation |
 | `src/analyze.py` | grouped-CV + sex-confound tests (the ML result) |
 | `src/train.py` | train/evaluate (person-grouped CV, chance baseline) |

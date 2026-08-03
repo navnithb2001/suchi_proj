@@ -167,6 +167,76 @@ def crossing_number(skeleton, mask, margin=8):
 
 
 # --------------------------------------------------------------------------- #
+# Singular points (core / delta) via the Poincare index
+# --------------------------------------------------------------------------- #
+def singular_points(orientation, roi, block=16, smooth=1.2):
+    """Detect cores, deltas and whorl-centres from the orientation field.
+
+    Returns (core_count, delta_count, whorl_count, core_x, core_y) where the core
+    location is normalised to the ROI bounding box (0..1), NaN if no core found.
+    The block orientation field is Gaussian-smoothed first to suppress the spurious
+    singularities that noisy phone photos otherwise produce; even so counts are
+    APPROXIMATE on this data (see PROTOCOL.md).
+    """
+    H, W = orientation.shape
+    bh, bw = H // block, W // block
+    if bh < 4 or bw < 4:
+        return 0, 0, 0, np.nan, np.nan
+
+    s2 = np.zeros((bh, bw)); c2 = np.zeros((bh, bw)); cov = np.zeros((bh, bw))
+    for i in range(bh):
+        for j in range(bw):
+            bo = orientation[i * block:(i + 1) * block, j * block:(j + 1) * block]
+            bm = roi[i * block:(i + 1) * block, j * block:(j + 1) * block]
+            s2[i, j] = np.sin(2 * bo).mean()
+            c2[i, j] = np.cos(2 * bo).mean()
+            cov[i, j] = bm.mean()
+    # smooth the doubled-angle field so only true singularities survive
+    s2 = ndimage.gaussian_filter(s2, smooth)
+    c2 = ndimage.gaussian_filter(c2, smooth)
+    theta = 0.5 * np.arctan2(s2, c2)
+    ring = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)]
+
+    cores, deltas, whorls = [], [], []
+    for i in range(1, bh - 1):
+        for j in range(1, bw - 1):
+            if cov[i - 1:i + 2, j - 1:j + 2].min() < 0.8:
+                continue
+            angs = [theta[i + dy, j + dx] for dy, dx in ring]
+            total = 0.0
+            for k in range(len(angs)):
+                d = angs[(k + 1) % len(angs)] - angs[k]
+                if d > np.pi / 2:
+                    d -= np.pi
+                elif d <= -np.pi / 2:
+                    d += np.pi
+                total += d
+            idx = total / (2 * np.pi)
+            if 0.35 < idx < 0.65:
+                cores.append((i, j))
+            elif -0.65 < idx < -0.35:
+                deltas.append((i, j))
+            elif 0.85 < idx < 1.15:
+                whorls.append((i, j))
+
+    def dedup(pts, r=2):
+        keep = []
+        for p in pts:
+            if all((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 > r * r for q in keep):
+                keep.append(p)
+        return keep
+
+    cores, deltas, whorls = dedup(cores), dedup(deltas), dedup(whorls)
+    core_pts = cores + whorls
+    if core_pts:
+        ci = np.mean([p[0] for p in core_pts]); cj = np.mean([p[1] for p in core_pts])
+        core_y, core_x = round(ci / bh, 3), round(cj / bw, 3)
+    else:
+        core_x = core_y = np.nan
+    return len(cores) + len(whorls), len(deltas), len(whorls), core_x, core_y
+
+
+# --------------------------------------------------------------------------- #
 # Image texture features (GLCM + LBP), computed on an all-ridge central window
 # --------------------------------------------------------------------------- #
 def _central_window(roi, cap=110):
@@ -261,6 +331,18 @@ def extract_features(path: str, debug_overlay: str | None = None) -> dict:
     # density per 1000 px of ridge length (uses ridge length, not raw area)
     minutiae_density = (1000.0 * minutiae_count / ridge_len_px) if ridge_len_px else np.nan
 
+    # singular points (core / delta)
+    core_count, delta_count, whorl_count, core_x, core_y = singular_points(orientation, roi)
+
+    # derived ridge features
+    ridge_density_per_100px = (100.0 / period) if period and not np.isnan(period) else np.nan
+    mean_orient = 0.5 * np.arctan2(np.sin(2 * orientation[roi]).mean(),
+                                   np.cos(2 * orientation[roi]).mean()) if roi.any() else np.nan
+    ridge_orientation_deg = float(np.degrees(mean_orient) % 180) if mean_orient == mean_orient else np.nan
+    ink_consistency = float(np.clip(1 - abs(ink_fraction - 0.45) / 0.45, 0, 1)) if ink_fraction == ink_fraction else 0.0
+    quality_score = round(100 * float(np.clip(0.5 * coh + 0.3 * np.clip(contrast, 0, 1)
+                                              + 0.2 * ink_consistency, 0, 1)), 1)
+
     texture = compute_texture(raw_gray, roi)
 
     if debug_overlay:
@@ -279,6 +361,15 @@ def extract_features(path: str, debug_overlay: str | None = None) -> dict:
         "bifurcation_ratio": round(bifurcation_ratio, 4) if bifurcation_ratio == bifurcation_ratio else np.nan,
         "n_endings": n_end,
         "n_bifurcations": n_bif,
+        # singular points + derived ridge features
+        "core_count": int(core_count),
+        "delta_count": int(delta_count),
+        "whorl_singularity_count": int(whorl_count),
+        "core_x": core_x,
+        "core_y": core_y,
+        "ridge_density_per_100px": round(ridge_density_per_100px, 3) if ridge_density_per_100px == ridge_density_per_100px else np.nan,
+        "ridge_orientation_deg": round(ridge_orientation_deg, 2) if ridge_orientation_deg == ridge_orientation_deg else np.nan,
+        "fingerprint_quality_score": quality_score,
         "roi_area_px": int(roi_area),
     }
     out.update(texture)

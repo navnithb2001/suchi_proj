@@ -12,10 +12,11 @@ photographed ink prints, `MinorProject.xlsx`) actually supports. Legend:
 | Pattern type | ✅ | `pattern` (loop/whorl/arch) from Excel; used in chi-square |
 | Pattern subtype | ⚠️ | raw had ulnar/radial/double-loop etc.; collapsed to 3 classes (can be preserved) |
 | Ridge count | ✅ | `ridgecount` from Excel |
-| Core location | ❌ | singular-point detection unreliable on these noisy phone photos |
-| Delta count | ❌ | same (needs clean, calibrated scans + Poincaré index) |
+| Core location | ⚠️ | `core_count`, `core_location_x/y` via Poincaré index — **approximate** on smudged photos |
+| Delta count | ⚠️ | `delta_count` via Poincaré index — approximate (orientation field smoothed to reduce spurious points) |
 | **Ridge** | | |
-| Ridge density | ⚠️ | `ridge_period_px` (inverse of density) — **not** ridges/5 mm; no DPI/scale |
+| Ridge density | ⚠️ | `ridge_density` (ridges per 100 px) — **not** ridges/5 mm; no DPI/scale |
+| Ridge orientation (value) | ✅ | `ridge_orientation` (dominant angle, degrees) |
 | Ridge width | ✅ | `ridge_thickness_ratio` (scale-free), `ridge_thickness_px` (raw) |
 | Ridge spacing | ✅ | `ridge_period_px` |
 | Ridge orientation | ✅ | orientation field computed; `ridge_orientation_coherence` reported |
