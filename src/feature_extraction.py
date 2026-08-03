@@ -27,6 +27,7 @@ import numpy as np
 import cv2
 from scipy import ndimage, signal
 from skimage.morphology import skeletonize
+from skimage.feature import graycomatrix, graycoprops, local_binary_pattern
 
 
 # --------------------------------------------------------------------------- #
@@ -166,6 +167,59 @@ def crossing_number(skeleton, mask, margin=8):
 
 
 # --------------------------------------------------------------------------- #
+# Image texture features (GLCM + LBP), computed on an all-ridge central window
+# --------------------------------------------------------------------------- #
+def _central_window(roi, cap=110):
+    """Largest centred square fully inside the ROI (so no paper background)."""
+    ys, xs = np.where(roi)
+    if len(ys) < 200:
+        return None
+    cy, cx = int(ys.mean()), int(xs.mean())
+    maxs = min(cy - ys.min(), ys.max() - cy, cx - xs.min(), xs.max() - cx, cap)
+    for s in range(int(maxs), 16, -4):
+        if roi[cy - s:cy + s, cx - s:cx + s].mean() > 0.97:
+            return cy - s, cy + s, cx - s, cx + s
+    return None
+
+
+def compute_texture(gray, roi, levels=32):
+    """GLCM (contrast/energy/homogeneity/correlation/entropy) + LBP summaries."""
+    nan = {k: np.nan for k in ("glcm_contrast", "glcm_energy", "glcm_homogeneity",
+                               "glcm_correlation", "glcm_entropy",
+                               "lbp_entropy", "lbp_uniformity")}
+    win = _central_window(roi)
+    if win is None:
+        return nan
+    y0, y1, x0, x1 = win
+    patch = gray[y0:y1, x0:x1].astype(np.float64)
+    lo, hi = np.percentile(patch, 2), np.percentile(patch, 98)
+    norm = np.clip((patch - lo) / (hi - lo + 1e-6), 0, 1)
+
+    q = (norm * (levels - 1)).astype(np.uint8)
+    glcm = graycomatrix(q, distances=[1, 2, 3],
+                        angles=[0, np.pi / 4, np.pi / 2, 3 * np.pi / 4],
+                        levels=levels, symmetric=True, normed=True)
+    contrast = float(np.nanmean(graycoprops(glcm, "contrast")))
+    energy = float(np.nanmean(graycoprops(glcm, "energy")))
+    homogeneity = float(np.nanmean(graycoprops(glcm, "homogeneity")))
+    correlation = float(np.nanmean(graycoprops(glcm, "correlation")))
+    p = glcm + 1e-12
+    glcm_entropy = float(np.mean(-np.sum(p * np.log2(p), axis=(0, 1))))
+
+    lbp = local_binary_pattern((norm * 255).astype(np.uint8), P=8, R=1, method="uniform")
+    hist, _ = np.histogram(lbp, bins=np.arange(0, 11), density=True)
+    lbp_entropy = float(-np.sum(hist * np.log2(hist + 1e-12)))
+    lbp_uniformity = float(np.sum(hist ** 2))
+
+    return {
+        "glcm_contrast": round(contrast, 4), "glcm_energy": round(energy, 5),
+        "glcm_homogeneity": round(homogeneity, 4), "glcm_correlation": round(correlation, 4),
+        "glcm_entropy": round(glcm_entropy, 4),
+        "lbp_entropy": round(lbp_entropy, 4), "lbp_uniformity": round(lbp_uniformity, 4),
+    }
+
+
+# --------------------------------------------------------------------------- #
 # Top-level
 # --------------------------------------------------------------------------- #
 def extract_features(path: str, debug_overlay: str | None = None) -> dict:
@@ -201,10 +255,18 @@ def extract_features(path: str, debug_overlay: str | None = None) -> dict:
     contrast = float(raw_gray[roi].std() / 128.0) if roi.any() else 0.0
     visibility = float(np.clip(0.6 * coh + 0.4 * np.clip(contrast, 0, 1), 0, 1))
 
+    # minutiae summaries (scale-invariant where possible)
+    minutiae_count = n_end + n_bif
+    bifurcation_ratio = (n_bif / minutiae_count) if minutiae_count else np.nan
+    # density per 1000 px of ridge length (uses ridge length, not raw area)
+    minutiae_density = (1000.0 * minutiae_count / ridge_len_px) if ridge_len_px else np.nan
+
+    texture = compute_texture(raw_gray, roi)
+
     if debug_overlay:
         _save_overlay(path, roi, skeleton, endings, bifs, debug_overlay)
 
-    return {
+    out = {
         "ridge_thickness_ratio": round(thickness_ratio, 4) if thickness_ratio == thickness_ratio else np.nan,
         "ridge_break_index": round(break_index, 4) if break_index == break_index else np.nan,
         "minutiae_visibility": round(visibility, 4),
@@ -212,10 +274,15 @@ def extract_features(path: str, debug_overlay: str | None = None) -> dict:
         "ink_area_fraction": round(ink_fraction, 4) if ink_fraction == ink_fraction else np.nan,
         "ridge_period_px": round(period, 3) if period == period else np.nan,
         "ridge_thickness_px": round(thickness_px, 3) if thickness_px == thickness_px else np.nan,
+        "minutiae_count": int(minutiae_count),
+        "minutiae_density": round(minutiae_density, 4) if minutiae_density == minutiae_density else np.nan,
+        "bifurcation_ratio": round(bifurcation_ratio, 4) if bifurcation_ratio == bifurcation_ratio else np.nan,
         "n_endings": n_end,
         "n_bifurcations": n_bif,
         "roi_area_px": int(roi_area),
     }
+    out.update(texture)
+    return out
 
 
 def _save_overlay(path, roi, skeleton, endings, bifs, out):
@@ -233,8 +300,14 @@ def _save_overlay(path, roi, skeleton, endings, bifs, out):
 
 
 IMAGE_FEATURES = [
+    # ridge / structure
     "ridge_thickness_ratio", "ridge_break_index", "minutiae_visibility",
     "ridge_orientation_coherence", "ink_area_fraction", "ridge_period_px",
+    # minutiae
+    "minutiae_count", "minutiae_density", "bifurcation_ratio",
+    # texture (GLCM + LBP)
+    "glcm_contrast", "glcm_energy", "glcm_homogeneity", "glcm_correlation",
+    "glcm_entropy", "lbp_entropy", "lbp_uniformity",
 ]
 
 

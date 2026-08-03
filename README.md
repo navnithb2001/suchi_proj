@@ -17,10 +17,10 @@ ridge wear. Full reasoning in [FINDINGS.md](FINDINGS.md).
 | Model (person-grouped CV, 3 classes) | Accuracy | Macro-F1 |
 |---|---|---|
 | Baseline (majority class) | 0.492 | — |
-| Image features only | 0.559 | 0.40 |
-| Image + tabular | 0.563 | 0.41 |
+| Image features only (ridge + minutiae + GLCM/LBP) | 0.601 | 0.46 |
+| Image + tabular | 0.601 | 0.43 |
 | **Demographics only (age+gender)** | **0.769** | 0.72 |
-| Image + tabular + demographics | 0.752 | 0.70 |
+| Image + tabular + demographics | 0.739 | 0.67 |
 
 ## The data
 
@@ -48,7 +48,8 @@ occupation is heavily confounded with sex and age.
 pip install -r requirements.txt
 
 python src/build_dataset.py            # images + xlsx -> data/dataset.csv (238 rows)
-python src/analyze.py                  # ANOVA + grouped-CV + confound tests (main result)
+python src/statistics.py               # chi-square / ANOVA / Kruskal / t-test / correlation
+python src/analyze.py                  # grouped-CV + confound tests (main ML result)
 python src/train.py --features image           # honest test: image features only
 python src/train.py --features image_tabular   # deliverable 3-class model
 python src/predict.py --image "new_data/extracted/Minor project samples /276.jpg"
@@ -62,22 +63,29 @@ subfolder of `*.jpg`); it auto-discovers images by serial number.
 Extracted in [src/feature_extraction.py](src/feature_extraction.py) after isolating
 the blue-ink print (excludes red/pencil finger labels) and tracing ridges:
 
-`ridge_thickness_ratio` (width/spacing, dimensionless), `ridge_break_index`
-(endings per ridge-spacing of ridge length), `minutiae_visibility` (0-1 clarity),
-`ridge_orientation_coherence`, `ink_area_fraction`, `ridge_period_px` (raw, not
-scale-calibrated). Save a debug overlay with
+- **Ridge/structure:** `ridge_thickness_ratio` (width/spacing), `ridge_break_index`,
+  `minutiae_visibility`, `ridge_orientation_coherence`, `ink_area_fraction`,
+  `ridge_period_px` (raw, not scale-calibrated).
+- **Minutiae:** `minutiae_count`, `minutiae_density`, `bifurcation_ratio`.
+- **Texture (GLCM):** `glcm_contrast`, `glcm_energy`, `glcm_homogeneity`,
+  `glcm_correlation`, `glcm_entropy`. **LBP:** `lbp_entropy`, `lbp_uniformity`.
+
+See [PROTOCOL.md](PROTOCOL.md) for how these map to the full study protocol (and
+what the current data can't support). Save a debug overlay with
 `python src/feature_extraction.py <img> --overlay out.png`.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `src/feature_extraction.py` | ink-print image → ridge-wear features (+ overlay) |
+| `src/feature_extraction.py` | ink-print image → ridge + minutiae + GLCM/LBP features (+ overlay) |
 | `src/build_dataset.py` | join images + xlsx → `data/dataset.csv` |
-| `src/analyze.py` | ANOVA + grouped-CV + sex-confound tests (the result) |
+| `src/statistics.py` | protocol stats: chi-square, ANOVA, Kruskal-Wallis, t-test, correlation |
+| `src/analyze.py` | grouped-CV + sex-confound tests (the ML result) |
 | `src/train.py` | train/evaluate (person-grouped CV, chance baseline) |
 | `src/predict.py` | predict category from an image or feature CSV |
 | `FINDINGS.md` | written interpretation for the project report |
+| `PROTOCOL.md` | maps the full study protocol to what the current data supports |
 
 ## Important caveats
 

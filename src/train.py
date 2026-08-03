@@ -41,7 +41,10 @@ from sklearn.metrics import (accuracy_score, f1_score, classification_report,
                              confusion_matrix)
 
 IMAGE = ["ridge_thickness_ratio", "ridge_break_index", "minutiae_visibility",
-         "ridge_orientation_coherence", "ink_area_fraction", "ridge_period_px"]
+         "ridge_orientation_coherence", "ink_area_fraction", "ridge_period_px",
+         "minutiae_count", "minutiae_density", "bifurcation_ratio",
+         "glcm_contrast", "glcm_energy", "glcm_homogeneity", "glcm_correlation",
+         "glcm_entropy", "lbp_entropy", "lbp_uniformity"]
 TABULAR = ["pattern_code", "ridgecount", "hand_R"]
 DEMO = ["age", "gender_M"]
 FEATURE_SETS = {

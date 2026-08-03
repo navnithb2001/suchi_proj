@@ -6,12 +6,18 @@ use **person-grouped** cross-validation (a person's fingers never span train/tes
 
 ## Summary
 
-Image-derived ridge-wear features show a **weak** association with occupational
-category that **does not survive confound control**. Occupation in this sample is
-strongly confounded with **sex and age**, and once those are removed (Heat vs.
-Manual Labour, both ~all-male) the image features do not beat chance. The small
-signal that exists is best explained by **differences in print quality between
-groups**, not by occupational ridge wear.
+Image-derived features (ridge structure, minutiae, and **GLCM/LBP texture**) show
+a **real but weak** association with occupational category that **does not survive
+confound control**. Occupation in this sample is strongly confounded with **sex and
+age**, and once those are removed (Heat vs. Manual Labour, both ~all-male) the image
+features do not beat chance. The differences are best explained by **print-quality /
+capture differences between groups**, not by occupational ridge wear.
+
+> Adding GLCM texture features raised image-only accuracy from 0.56 to **0.60** and
+> the texture features differ across groups even at person level (glcm_contrast,
+> glcm_correlation p<0.001) — but every confound check below still fails, so the
+> texture signal is most consistent with systematic capture differences per group,
+> not skin change. See `src/statistics.py` output in `outputs/statistics_report.txt`.
 
 ## Evidence
 
@@ -40,13 +46,17 @@ Person-grouped CV, baseline (majority class) = 0.492:
 
 | Feature set | Accuracy | Macro-F1 |
 |---|---|---|
-| Image features only | 0.559 | 0.40 |
-| Image + tabular | 0.563 | 0.41 |
+| Image features only (incl. GLCM/LBP) | 0.601 | 0.46 |
+| Image + tabular | 0.601 | 0.43 |
 | **Age + gender only** | **0.769** | 0.72 |
-| Image + tabular + age + gender | 0.752 | 0.70 |
+| Image + tabular + age + gender | 0.739 | 0.67 |
 
-Age + gender alone (0.77) far exceed image features (0.56), and adding image
+Age + gender alone (0.77) far exceed image features (0.60), and adding image
 features to demographics does not improve — it slightly lowers — accuracy.
+
+**Chi-square (pattern type × occupation, all 820 fingers):** χ²=16.7, p=0.033, but
+Cramér's V = 0.11 — statistically significant only because N is large; the effect
+size is **negligible**. Pattern type does not meaningfully track occupation.
 
 ### 3. The image features are NOT a simple sex proxy...
 
@@ -67,9 +77,9 @@ occupational damage.
 ### 5. Sex-controlled test: no occupational signal
 
 Restricting to **Heat Exposure vs. Manual Labour** (both ~all male, so sex is held
-roughly constant), image features give **0.738 accuracy vs. a 0.807 baseline** —
-below chance. With the sex confound removed, the image features do not distinguish
-the two occupational groups.
+roughly constant), image features give **0.724 accuracy vs. a 0.807 baseline** —
+below chance, even with the texture features added. With the sex confound removed,
+the image features do not distinguish the two occupational groups.
 
 ## Why a clean result is hard here
 
