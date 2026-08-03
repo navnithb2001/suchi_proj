@@ -50,6 +50,7 @@ pip install -r requirements.txt
 python src/build_dataset.py            # images + xlsx -> data/dataset.csv (238 rows)
 python src/export_image_features.py    # tidy per-image table of ALL protocol variables
 python src/statistics.py               # chi-square / ANOVA / Kruskal / t-test / correlation
+python src/regression.py               # multiple regression + "how many variables predict occupation"
 python src/analyze.py                  # grouped-CV + confound tests (main ML result)
 python src/train.py --features image           # honest test: image features only
 python src/train.py --features image_tabular   # deliverable 3-class model
@@ -83,9 +84,11 @@ what the current data can't support). Save a debug overlay with
 | `src/build_dataset.py` | join images + xlsx → `data/dataset.csv` |
 | `src/export_image_features.py` | tidy per-image table of every protocol variable → `data/image_features_full.csv` |
 | `src/statistics.py` | protocol stats: chi-square, ANOVA, Kruskal-Wallis, t-test, correlation |
+| `src/regression.py` | multiple linear regression + how many variables predict occupation |
 | `src/analyze.py` | grouped-CV + sex-confound tests (the ML result) |
 | `src/train.py` | train/evaluate (person-grouped CV, chance baseline) |
 | `src/predict.py` | predict category from an image or feature CSV |
+| `RESULTS.md` | consolidated results + future-work suggestions (for the report) |
 | `FINDINGS.md` | written interpretation for the project report |
 | `PROTOCOL.md` | maps the full study protocol to what the current data supports |
 
