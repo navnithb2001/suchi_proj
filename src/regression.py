@@ -107,15 +107,26 @@ def main():
     out.append("    " + (", ".join(f"{f} (p={p:.3f})" for f, p in adj_sig) or "NONE"))
     out.append("")
 
-    # B3. L1 multinomial logistic — how many jointly retained
+    # B3. L1 multinomial logistic — how many jointly retained, and WHICH
     X = StandardScaler().fit_transform(pp[IMAGE].values)
     y = pp["category"].values
-    lasso = LogisticRegression(penalty="l1", solver="saga", C=0.5,
-                               max_iter=5000, multi_class="multinomial")
+    lasso = LogisticRegression(penalty="l1", solver="saga", C=0.5, max_iter=10000,
+                               multi_class="multinomial", random_state=42)
     lasso.fit(X, y)
-    nz = np.count_nonzero(np.any(np.abs(lasso.coef_) > 1e-6, axis=0))
-    out.append(f"B3. L1-sparse multinomial logistic: {nz} of {len(IMAGE)} features "
-               f"retained with non-zero weight")
+    max_abs = np.abs(lasso.coef_).max(axis=0)          # strongest weight per feature
+    kept = [(IMAGE[i], max_abs[i]) for i in range(len(IMAGE)) if max_abs[i] > 1e-6]
+    kept.sort(key=lambda t: -t[1])
+    out.append(f"B3. L1-sparse multinomial logistic (standardised, C=0.5): "
+               f"{len(kept)} of {len(IMAGE)} features retained")
+    for f, w in kept:
+        out.append(f"      {f:28s} |max coef| = {w:.3f}")
+    # per-class signed coefficients for the retained features
+    if kept:
+        names = [f for f, _ in kept]
+        coef_tbl = pd.DataFrame(lasso.coef_[:, [IMAGE.index(n) for n in names]],
+                                index=lasso.classes_, columns=names).round(2).T
+        out.append("    signed coefficients (feature x occupation):")
+        out.append(coef_tbl.to_string())
     out.append("")
 
     # ---- C. ranking (random forest importance, grouped-CV accuracy) ------

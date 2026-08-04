@@ -88,6 +88,7 @@ what the current data can't support). Save a debug overlay with
 | `src/analyze.py` | grouped-CV + sex-confound tests (the ML result) |
 | `src/train.py` | train/evaluate (person-grouped CV, chance baseline) |
 | `src/predict.py` | predict category from an image or feature CSV |
+| `METHODOLOGY.md` | detailed methods + detailed results (for the report) |
 | `RESULTS.md` | consolidated results + future-work suggestions (for the report) |
 | `FINDINGS.md` | written interpretation for the project report |
 | `PROTOCOL.md` | maps the full study protocol to what the current data supports |

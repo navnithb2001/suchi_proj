@@ -50,7 +50,23 @@ break index is also inflated by print smudging, and Students score high too).
 | Raw univariate difference (p<0.05) | **9** | break_index, ink_fraction, minutiae_density, bifurcation_ratio, 5×GLCM |
 | **After controlling for age + gender** | **3** | ridge_break_index (0.035), ink_area_fraction (0.037), glcm_correlation (0.047) |
 | After also correcting for multiple testing (Bonferroni p<0.0028) | **≈ 0** | none clears the bar |
-| Jointly kept by a sparse (L1) model | 5 | — |
+| Jointly kept by a sparse (L1 LASSO) model | 5 | glcm_contrast, bifurcation_ratio, delta_count, ridge_orientation_coherence, glcm_energy |
+
+**The 5 LASSO-selected features** (standardised multinomial logistic, C=0.5), with
+signed coefficients showing what each separates:
+
+| Feature | Heat Exposure | Manual Labour | Students | reads as |
+|---|---|---|---|---|
+| glcm_contrast | +0.53 | 0 | −0.48 | high in Heat, low in Students |
+| bifurcation_ratio | +0.44 | 0 | −0.29 | high in Heat, low in Students |
+| delta_count | 0 | −0.38 | 0 | lower in Manual Labour |
+| ridge_orientation_coherence | 0 | −0.18 | +0.19 | low Manual, high Students |
+| glcm_energy | 0 | 0 | +0.14 | slightly high in Students |
+
+Four of the five mainly separate **Heat Exposure vs Students** — which is largely the
+**male-older vs female-younger** contrast, i.e. the sex/age confound, not a proven
+occupational effect. That `delta_count` (a genetic pattern trait, not wear) is
+selected further shows the model leans on incidental group differences.
 
 **Direct answer:** at face value ~9 fingerprint variables separate the groups, but
 only **3 survive adjustment for sex and age**, and those three are borderline
