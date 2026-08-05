@@ -45,6 +45,46 @@ MAPPING = {
 }
 MANUAL = ["scar_count", "abrasion_score", "callus_score"]
 
+# column -> (protocol group, description / unit)
+DICT = {
+    "image_file": ("id", "image filename (<serial>.jpg)"),
+    "sl_no": ("id", "serial number linking image to Excel row"),
+    "name": ("id", "participant name"),
+    "age": ("id", "age in years"),
+    "gender": ("id", "M / F"),
+    "occupation": ("id", "occupational category (label)"),
+    "finger": ("id", "finger position code (LRP, LP, ... RLP)"),
+    "hand": ("id", "Left / Right"),
+    "pattern_type": ("Global", "loop / whorl / arch (examiner)"),
+    "pattern_subtype": ("Global", "detailed pattern text (examiner)"),
+    "ridge_count": ("Global", "examiner ridge count"),
+    "core_count": ("Global", "number of cores (Poincare index) — approximate"),
+    "core_location_x": ("Global", "core x, 0-1 of ROI width"),
+    "core_location_y": ("Global", "core y, 0-1 of ROI height"),
+    "delta_count": ("Global", "number of deltas (Poincare index) — approximate"),
+    "ridge_density": ("Ridge", "ridges per 100 px (uncalibrated, not per mm)"),
+    "ridge_width": ("Ridge", "mean ridge width in px (uncalibrated)"),
+    "ridge_spacing": ("Ridge", "ridge period/spacing in px (uncalibrated)"),
+    "ridge_orientation": ("Ridge", "dominant ridge orientation in degrees (0-180)"),
+    "ridge_clarity": ("Ridge", "0-1 clarity index (coherence x contrast)"),
+    "ridge_endings": ("Minutiae", "number of ridge endings"),
+    "bifurcations": ("Minutiae", "number of bifurcations"),
+    "minutiae_count": ("Minutiae", "endings + bifurcations"),
+    "minutiae_density": ("Minutiae", "minutiae per 1000 px of ridge length"),
+    "fingerprint_quality_score": ("Quality", "0-100 composite quality"),
+    "scar_count": ("Quality", "MANUAL — score by observer"),
+    "abrasion_score": ("Quality", "MANUAL — score by observer"),
+    "ridge_discontinuity": ("Quality", "break index: endings per ridge-spacing of ridge length"),
+    "callus_score": ("Quality", "MANUAL — score by observer"),
+    "contrast": ("Texture", "GLCM contrast"),
+    "energy": ("Texture", "GLCM energy (angular second moment)"),
+    "homogeneity": ("Texture", "GLCM homogeneity"),
+    "entropy": ("Texture", "GLCM entropy"),
+    "correlation": ("Texture", "GLCM correlation"),
+    "lbp_entropy": ("Texture", "entropy of uniform-LBP histogram"),
+    "lbp_uniformity": ("Texture", "uniformity of uniform-LBP histogram"),
+}
+
 
 def clean_subtype(x):
     s = str(x).strip().lower()
@@ -74,6 +114,19 @@ def main():
 
     path = "data/image_features_full.csv"
     out.to_csv(path, index=False)
+
+    # also write an Excel workbook with a data-dictionary sheet
+    xlsx = "data/image_features_full.xlsx"
+    ddict = pd.DataFrame(
+        [{"column": c, "group": DICT.get(c, ("", ""))[0],
+          "description": DICT.get(c, ("", ""))[1]} for c in out.columns])
+    try:
+        with pd.ExcelWriter(xlsx, engine="openpyxl") as xl:
+            out.to_excel(xl, sheet_name="per_image_data", index=False)
+            ddict.to_excel(xl, sheet_name="data_dictionary", index=False)
+        print(f"wrote Excel -> {xlsx} (sheets: per_image_data, data_dictionary)")
+    except Exception as e:
+        print(f"(Excel export skipped: {e})")
 
     print(f"wrote {len(out)} images x {out.shape[1]} columns -> {path}")
     print("\ncolumn groups:")
